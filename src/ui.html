@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DANFE — Conversor de NF-e</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      max-width: 720px; margin: 0 auto; padding: 2rem 1.25rem; line-height: 1.5;
+    }
+    h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+    p.sub { margin: 0 0 1.5rem; opacity: .7; }
+    label { display: block; font-weight: 600; margin: 1.1rem 0 .35rem; }
+    input[type=text] {
+      width: 100%; padding: .6rem .7rem; font-size: .95rem;
+      border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+      border-radius: 8px; background: transparent; color: inherit;
+    }
+    .drop {
+      border: 2px dashed color-mix(in srgb, currentColor 30%, transparent);
+      border-radius: 12px; padding: 1.75rem 1rem; text-align: center; cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .drop.hover { border-color: #3b82f6; background: color-mix(in srgb, #3b82f6 10%, transparent); }
+    .drop small { display: block; opacity: .65; margin-top: .35rem; }
+    button {
+      margin-top: 1.4rem; width: 100%; padding: .8rem; font-size: 1rem; font-weight: 600;
+      border: 0; border-radius: 10px; background: #2563eb; color: #fff; cursor: pointer;
+    }
+    button:disabled { opacity: .55; cursor: default; }
+    ul { list-style: none; padding: 0; margin: 1.4rem 0 0; }
+    li { padding: .55rem .7rem; border-radius: 8px; margin-bottom: .4rem; font-size: .9rem;
+         display: flex; gap: .5rem; align-items: baseline; }
+    li.ok { background: color-mix(in srgb, #16a34a 15%, transparent); }
+    li.err { background: color-mix(in srgb, #dc2626 15%, transparent); }
+    .badge { font-weight: 700; }
+    .file-list { font-size: .85rem; opacity: .8; margin: .6rem 0 0; }
+    .out-path { font-size: .85rem; opacity: .75; margin-top: 1rem; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <h1>DANFE — Conversor de NF-e</h1>
+  <p class="sub">Converte XMLs de NF-e (modelo 55, autorizada) em DANFE PDF com texto buscável.</p>
+
+  <label for="drop">1. Selecione os XMLs</label>
+  <div id="drop" class="drop" tabindex="0">
+    Clique ou arraste os arquivos <b>.xml</b> aqui
+    <small>Você pode selecionar vários de uma vez</small>
+  </div>
+  <input id="file" type="file" accept=".xml,text/xml,application/xml" multiple hidden />
+  <div id="fileList" class="file-list"></div>
+
+  <label for="outputDir">2. Pasta de destino</label>
+  <input id="outputDir" type="text" placeholder="carregando..." />
+
+  <button id="go" disabled>Converter</button>
+
+  <ul id="results"></ul>
+  <div id="outPath" class="out-path"></div>
+
+  <script>
+    const drop = document.getElementById('drop');
+    const fileInput = document.getElementById('file');
+    const fileList = document.getElementById('fileList');
+    const outputDir = document.getElementById('outputDir');
+    const go = document.getElementById('go');
+    const results = document.getElementById('results');
+    const outPath = document.getElementById('outPath');
+    let arquivos = [];
+
+    fetch('/pasta-padrao').then(r => r.json()).then(d => { outputDir.value = d.pasta; });
+
+    function setFiles(list) {
+      arquivos = [...list].filter(f => /\.xml$/i.test(f.name));
+      fileList.textContent = arquivos.length
+        ? arquivos.length + ' arquivo(s): ' + arquivos.map(f => f.name).join(', ')
+        : '';
+      go.disabled = arquivos.length === 0;
+    }
+
+    drop.onclick = () => fileInput.click();
+    drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); };
+    fileInput.onchange = () => setFiles(fileInput.files);
+    ['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, e => {
+      e.preventDefault(); drop.classList.add('hover');
+    }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => {
+      e.preventDefault(); drop.classList.remove('hover');
+    }));
+    drop.addEventListener('drop', e => setFiles(e.dataTransfer.files));
+
+    go.onclick = async () => {
+      go.disabled = true; go.textContent = 'Convertendo...';
+      results.innerHTML = ''; outPath.textContent = '';
+      const fd = new FormData();
+      fd.append('outputDir', outputDir.value);
+      for (const f of arquivos) fd.append('xmls', f, f.name);
+      try {
+        const res = await fetch('/convert', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data.erro) { throw new Error(data.erro); }
+        for (const r of data.resultados) {
+          const li = document.createElement('li');
+          li.className = r.ok ? 'ok' : 'err';
+          li.innerHTML = '<span class="badge">' + (r.ok ? '✓' : '✗') + '</span>' +
+            '<span>' + r.arquivo + (r.ok ? ' → ' + r.pdf.split('/').pop() : ': ' + r.erro) + '</span>';
+          results.appendChild(li);
+        }
+        outPath.textContent = 'Salvo em: ' + data.pasta;
+      } catch (err) {
+        const li = document.createElement('li');
+        li.className = 'err';
+        li.textContent = 'Erro: ' + err.message;
+        results.appendChild(li);
+      } finally {
+        go.disabled = false; go.textContent = 'Converter';
+      }
+    };
+  </script>
+</body>
+</html>

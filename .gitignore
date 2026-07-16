@@ -1,0 +1,5 @@
+node_modules/
+danfe
+danfe.exe
+danfe-out/
+*.log
